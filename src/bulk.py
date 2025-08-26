@@ -9,6 +9,7 @@ import sys
 import mdevaluate as mde
 from openpyxl import Workbook
 from pathlib import Path
+
 sys.path.append(str(Path.cwd()))
 
 from functions import mdevaluate_analysis, mdtraj_analysis
@@ -78,14 +79,6 @@ def cli():
     help="Number of starting points to use with correlation functions.",
     type=click.IntRange(10, 1000, clamp=True),
     default=500,
-)
-@click.option(
-    "-d",
-    "--diameter",
-    "pore_diameter",
-    help="Diameter of the pore in nm.",
-    type=click.FloatRange(0, 1000, clamp=False),
-    default=None,
 )
 @click.option(
     "-q",
@@ -169,7 +162,6 @@ def Run(
         "res_name": res_name,
         "atoms": atoms,
         "num_segments": num_segments,
-        "pore_diameter": pore_diameter,
         "q_magnitude": q_val,
     }
 

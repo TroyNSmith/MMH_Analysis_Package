@@ -1,2 +1,9 @@
 # pixi environments
 .pixi
+
+# Ignore all .sh files directly in src/
+src/*.sh
+
+# DO NOT ignore bash_templates/
+!src/bash_templates/
+!src/bash_templates/**
