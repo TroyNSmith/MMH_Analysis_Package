@@ -4,16 +4,18 @@ import mdtraj as mdt
 import numpy as np
 import os
 import pandas as pd
+import sys
 
-from .. import mdevaluate as mde
+import mdevaluate as mde
 from openpyxl import Workbook
 from pathlib import Path
+sys.path.append(str(Path.cwd()))
 
-from .functions import mdevaluate_analysis, mdtraj_analysis
-from .utils.coordinates import centers_of_masses, vectorize_residue
-from .utils.plotting import plot_line
-from .functions import mdanalysis_analysis as hbonds
-from .utils.logging import log_analysis_yaml
+from functions import mdevaluate_analysis, mdtraj_analysis
+from utils.coordinates import centers_of_masses, vectorize_residue
+from utils.plotting import plot_line
+from functions import mdanalysis_analysis as hbonds
+from utils.logging import log_analysis_yaml
 
 
 @click.group()
@@ -352,25 +354,6 @@ def Run(
             y_axis_label=r"<r$^2$> / nm$^2$$\cdot$ps$^{-1}$",
         )
 
-    # ==============================================================
-    # ===== Step 4: Radially resolved mean square displacement =====
-    # ==============================================================
-    csv_out_resolved = os.path.join(dir_out, "MSD", "MSD_resolved.csv")
-    if not os.path.exists(csv_out_resolved) or override:
-        print("Calculating radially resolved MSD...")
-        msd_resolved = mdevaluate_analysis.mean_square_displacement(
-            coords=mde_com,
-            num_segments=num_segments,
-            radially_resolved=True,
-            pore_diameter=pore_diameter,
-        )
-        log_analysis_yaml(
-            log_path=yaml_out,
-            analysis_name="MSD (radially resolved)",
-            file_path=csv_out_resolved,
-            parameters=params,
-        )
-        msd_resolved.to_csv(csv_out_resolved, index=False)
 
 
     # ==================================================

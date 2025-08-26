@@ -10,19 +10,16 @@
 workdirs=(
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.0_V0.0_no_reservoir_N1/OCT/328K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.0_V0.0_no_reservoir_N1/OCT/358K
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.2_V0.2_no_reservoir_N1/OCT/298K
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.2_V0.2_no_reservoir_N1/OCT/328K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.2_V0.2_no_reservoir_N1/OCT/358K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.4_V0.0_no_reservoir_N1/OCT/328K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.0_A0.4_V0.0_no_reservoir_N1/OCT/358K
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.2_V0.2_no_reservoir_N1/OCT/298K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.2_V0.2_no_reservoir_N1/OCT/328K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.2_V0.2_no_reservoir_N1/OCT/358K
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.2_V0.2_no_reservoir_N1/OCT/358K
     /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.2_V0.2_no_reservoir_N1/OCT/358R
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.4_V0.0_no_reservoir_N1/OCT/298K
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.4_V0.0_no_reservoir_N1/OCT/358K
+    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.4_V0.0_no_reservoir_N1/OCT/328K
+    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/pore_D3_L6_W2_S5.0_E0.2_A0.4_V0.0_no_reservoir_N1/OCT/358K/
 )
+OUTPUTDIR="5_nvt_prod_system_40000ps_run"
 
 # --- Universal Functions ---
 write_mdp() {
@@ -30,7 +27,7 @@ write_mdp() {
 ; very basics of the simulation 
 integrator               = md              ; solve newtown's equation of motion 
 dt                       = 0.002           ; integration time step / ps 
-nsteps                   = 200000          ; number of steps (400 ps)
+nsteps                   = 20000000          ; number of steps (40000 ps)
 
 ; remove drifts of the center of mass 
 comm-mode                = None            ; do not remove COM translation due to pore absolute position restraint 
@@ -38,11 +35,11 @@ comm-mode                = None            ; do not remove COM translation due t
 ; control frequency of output 
 nstvout                  = 0               ; write velocities to trajectory file every number of steps 
 nstfout                  = 0               ; write forces to trajectory file every number of steps 
-nstlog                   = 2000            ; update log file every number of steps 
+nstlog                   = 2000000         ; update log file every number of steps 
 nstcalcenergy            = -1              ; calculate energies/pressures every nstenergy steps 
 nstenergy                = 0               ; write energies to energy file every number of steps 
-nstxout-compressed       = 10              ; write positions using compression (saves memory, worse quality) 
-compressed-x-precision   = 1000            ; precision to write compressed trajectory 
+nstxout-compressed       = 250             ; write positions using compression (saves memory, worse quality) 
+compressed-x-precision   = 1000            ; precision to write compressed trajectory (this is the distance x 0.001 nm for each bin of the simulation coordinate space)
 
 ; next neighbor search and periodic boundary conditions 
 nstlist                  = 20              ; freq. to update neighbor list & long range forces (>= 20 w/ GPUs) 
@@ -92,17 +89,12 @@ for i in "${!workdirs[@]}"; do
     WORKDIR="${workdirs[$i]}"
     echo "In workdir: $WORKDIR"
 
-    if $use_q_values; then
-        Q="${q_values[$i]}"
-        echo "  Using q-value: $Q"
-    fi
-
     IFS='/' read -ra array <<< "$WORKDIR"
 
     TEMP="${array[-1]}"
     TEMP=${TEMP::-1}
 
-    EXTDIR="$WORKDIR"/5_nvt_prod_system_short_run
+    EXTDIR="$WORKDIR"/"$OUTPUTDIR"  # <- Change name of short run directory
     mkdir -p $EXTDIR/out
     cp $WORKDIR/5_nvt_prod_system/{gro_nvt_prod_system.gro,prev_sim.cpt,tc_grps.ndx,top_nvt_prod_system.top} $EXTDIR
     write_mdp

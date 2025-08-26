@@ -1005,8 +1005,7 @@ def Run(
 
     # ===== Hydrogen bond clusters
     csv_out_clusters = os.path.join(dir_out, "HBonds", "H_bond_clusters.csv")
-    # if not os.path.exists(csv_out_clusters) or override:
-    if True is False:  # Temporary skip (taking too long for testing)
+    if not os.path.exists(csv_out_clusters) or override:
         try:
             h_bonds_df = pd.read_csv(csv_out_h_bonds)
 
