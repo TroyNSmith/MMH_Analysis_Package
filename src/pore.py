@@ -2,17 +2,18 @@ import click
 import MDAnalysis as mda
 import mdtraj as mdt
 import numpy as np
-import os
+import os  # OS allows you to interact with the operating system (standard Py library)
 import pandas as pd
-import sys
+import sys  # Similar to OS
 
-from openpyxl import Workbook
-from pathlib import Path
-sys.path.append(str(Path.cwd()))
-
-import mdevaluate as mde
+from openpyxl import Workbook  # A library that has the ability to create and interact with Excel files (openpyxl = open-source Python Excel)
+from pathlib import Path  # A standard library for Path strings with various linux commands embedded within (i.e. iterdir, cwd, glob, ...)
+sys.path.append(str(Path.cwd()))  # We are telling it to set "HOME" directory to (~/MMH_Analysis_Package/src) instead of e.g. media/mmh/...
+                                  # This is so that we can import local modules more generically
+                                  # Including all of the imports below
+import mdevaluate as mde  # This is our revised version located at ~/MMH_Analysis_Package/src/mdevaluate (in this folder)
 from functions import mdevaluate_analysis, mdtraj_analysis
-from utils.coordinates import centers_of_masses, vectorize_residue
+from utils.coordinates import centers_of_masses, vectorize_residue, filter_by_z
 from utils.plotting import plot_heatmap, plot_line
 from functions import mdanalysis_analysis as hbonds
 from utils.logging import log_analysis_yaml
@@ -67,7 +68,7 @@ def cli():
     "-a",
     "--atoms",
     "atoms",
-    nargs=2,
+    nargs=2, # Allows us to use 1 argument for both inputs rather than 2 individual arguments. Ex: -a O01 C0O
     help="Two atoms for analysis located on the residue specified in -res / --resname.",
     default=None,
 )
@@ -76,7 +77,8 @@ def cli():
     "--segments",
     "num_segments",
     help="Number of starting points to use with correlation functions.",
-    type=click.IntRange(10, 1000, clamp=True),
+    type=click.IntRange(10, 1000, clamp=True), # IntRange does a check on the user input to verify 1) it is an int in range (n, m) 
+                                               # and 2) if you go over the range, clamp=True will round it up to n or down to m
     default=500,
 )
 @click.option(
@@ -84,7 +86,7 @@ def cli():
     "--diameter",
     "pore_diameter",
     help="Diameter of the pore in nm.",
-    type=click.FloatRange(0, 1000, clamp=False),
+    type=click.FloatRange(0, 1000, clamp=False), # FloatRange is the same as IntRange, but allows decimal values.
     default=None,
 )
 @click.option(
@@ -96,15 +98,22 @@ def cli():
     default=None,
 )
 @click.option(
-    "-ov",
-    "--override",
-    "override",
+    "-reservoir",
+    "--reservoir",
+    "reservoir",
+    help="Simulation has a reservoir and a pore.",
+    is_flag = True,
+)
+@click.option(
+    "-ov", # Abbreviated terminal input
+    "--override", # Extended terminal input
+    "override", # Abbreviated/extended terminal input -> Terminal output
     help="Force re-run of calculations.",
-    is_flag=True,
+    is_flag=True, # A flag is only True when present in the command line input (default = False)
 )
 @click.option(
     "-po",
-    "--plot_only",
+    "--plot",
     "plot_only",
     help="Skip calculations and regenerate plots of existing data.",
     is_flag=True,
@@ -120,44 +129,64 @@ def Run(
     num_segments: int,
     pore_diameter: float,
     q_val: float,
-    override: bool,
+    reservoir: bool,
+    override: bool, # Terminal output -> Function input
     plot_only: bool,
 ):
     # ==============================
     # ===== Step 1: Initialize =====
     # ==============================
+    # MDEvaluate coordinates
     mde_coords = mde.open(
         directory=sim_dir, topology=topology, trajectory=trajectory, nojump=True
     )
-    mde_vectors = vectorize_residue(
-        mde_coords=mde_coords, res_name=res_name, atoms=atoms
-    )
-    mde_com = centers_of_masses(mde_coords=mde_coords, res_name=res_name)
 
-    mde_atom_1_coords = mde_coords.subset(atom_name=atoms[0], residue_name=res_name)
+    if reservoir:
+        pore_coords = mde_coords[-1][np.where((mde_coords[-1].atom_names == 'Si') | (mde_coords[-1].atom_names == 'Os'))]
+        pore_lower = np.min(pore_coords[:,2]) + 0.2
+        pore_upper = np.max(pore_coords[:,2]) - 0.2
 
-    mde_atom_2_coords = mde_coords.subset(atom_name=atoms[1], residue_name=res_name)
+        z_lower = np.min(mde_coords[-1][:,2])
+        z_upper = np.max(mde_coords[-1][:,2])
 
+        mde_com, mde_atom_1_coords, mde_atom_2_coords, mde_vectors = filter_by_z(mde_coords=mde_coords, res_name=res_name, atoms=atoms, z_lower=pore_lower, z_upper=pore_upper)
+        dir_out = (
+            os.path.join(out_dir, "Analysis", "Pore", f"{res_name}")
+            if out_dir is not None
+            else os.path.join(sim_dir, "Analysis", f"{res_name}")
+        )
+
+    else:
+        mde_vectors = vectorize_residue(
+            mde_coords=mde_coords, res_name=res_name, atoms=atoms
+        )
+        mde_com = centers_of_masses(mde_coords=mde_coords, res_name=res_name)
+
+        mde_atom_1_coords = mde_coords.subset(atom_name=atoms[0], residue_name=res_name)
+
+        mde_atom_2_coords = mde_coords.subset(atom_name=atoms[1], residue_name=res_name)
+
+        dir_out = (
+            os.path.join(out_dir, "Analysis", f"{res_name}")
+            if out_dir is not None
+            else os.path.join(sim_dir, "Analysis", f"{res_name}")
+        )
+
+    os.makedirs(dir_out, exist_ok=True)
+
+    # MDAnalysis coordinates
     mda_coords = mda.Universe(
         os.path.join(sim_dir, topology), os.path.join(sim_dir, trajectory)
     )
-
+    # MDTrajectory coordinates
     mdt_coords = mdt.load(
         os.path.join(sim_dir, trajectory), top=os.path.join(sim_dir, structure)
     )
 
-    mdt_resid_idxs = mdt_coords.topology.select(f"resname {res_name}")
-    mdt_resid_traj = mdt_coords.atom_slice(mdt_resid_idxs)
+    mdt_resid_idxs = mdt_coords.topology.select(f"resname {res_name}") # Fetch the indices for residues matching resname
+    mdt_resid_traj = mdt_coords.atom_slice(mdt_resid_idxs) # Filter the mdtrajectory coordinates to only have the residue of interest
 
-    dir_out = (
-        os.path.join(out_dir, "Analysis", f"{res_name}_{atoms[0]}_ {atoms[1]}")
-        if out_dir is not None
-        else os.path.join(sim_dir, "Analysis", f"{res_name}_{atoms[0]}_{atoms[1]}")
-    )
-
-    os.makedirs(dir_out, exist_ok=True)
-
-    yaml_out = Path(os.path.join(dir_out, "log.yaml"))
+    yaml_out = Path(os.path.join(dir_out, f"log_{atoms[0]}_{atoms[1]}.yaml"))
     xlsx_out = Path(
         os.path.join(dir_out, f"results_{res_name}_{atoms[0]}_{atoms[1]}.xlsx")
     )
@@ -174,14 +203,14 @@ def Run(
     }
 
     if not os.path.exists(xlsx_out):
-        wb = Workbook()
-        ws = wb["Sheet"]
-        ws.title = "Parameters"
+        wb = Workbook() # wb = workbook
+        ws = wb["Sheet"] # ws = worksheet
+        ws.title = "Parameters" # Rename the first sheet to Parameters
         ws.cell(
             row=1,
             column=1,
             value="Check summary.yaml for more accurate parameters as those listed here are for the initial analysis only (i.e., not necessarily for regenerated analyses.)",
-        )
+        ) # ws.cell allows you to update the value in a worksheet's cell. row = row[1:infinity], column = column[1:infinity], value = whatever you want to put in the cell
         for i, (param, value) in enumerate(params.items(), start=2):
             ws.cell(row=i, column=1, value=param)
             ws.cell(row=i, column=2, value=str(value))
@@ -190,7 +219,7 @@ def Run(
     # =================================================
     # ===== Step 2: Radial distribution functions =====
     # =================================================
-    os.makedirs(os.path.join(dir_out, "RDF"), exist_ok=True)
+    os.makedirs(os.path.join(dir_out, "RDF"), exist_ok=True) # os.path.join(A, B) -> "A/B/" directory
 
     # ===== Total (centers of masses)
     csv_out_total = os.path.join(dir_out, "RDF", "RDF_total.csv")
@@ -207,7 +236,7 @@ def Run(
             file_path=csv_out_total,
             parameters=params,
         )
-        rdf_total.to_csv(csv_out_total, index=False)
+        rdf_total.to_csv(csv_out_total, index=False) # If df is a pandas dataframe, you can use df.to_csv(path/to/directory, index=False)
 
     # ===== Magnitude of q vector
     if q_val is None:
@@ -218,7 +247,7 @@ def Run(
         params["q_magnitude"] = f"{q_val} (auto-generated)"
 
     # ===== Intramolecular
-    csv_out_intra = os.path.join(dir_out, "RDF", "RDF_intra.csv")
+    csv_out_intra = os.path.join(dir_out, "RDF", f"RDF_intra_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_intra) or override:
         print("Calculating intramolecular RDF...")
         rdf_intra = mdevaluate_analysis.radial_distribution_function(
@@ -235,6 +264,25 @@ def Run(
             parameters=params,
         )
         rdf_intra.to_csv(csv_out_intra, index=False)
+
+    # ===== Intermolecular (atom 1 - atom 2)
+    csv_out_inter = os.path.join(dir_out, "RDF", f"RDF_inter_{atoms[0]}_{atoms[1]}.csv")
+    if not os.path.exists(csv_out_inter) or override:
+        print("Calculating intermolecular RDF atom 1 to atom 2...")
+        rdf_inter = mdevaluate_analysis.radial_distribution_function(
+            coords_1=mde_atom_1_coords,
+            coords_2=mde_atom_2_coords,
+            num_segments=num_segments,
+            mode="inter",
+            column_label=f"Inter {atoms[0]}:{atoms[1]}",
+        )
+        log_analysis_yaml(
+            log_path=yaml_out,
+            analysis_name="Inter RDF",
+            file_path=csv_out_inter,
+            parameters=params,
+        )
+        rdf_inter.to_csv(csv_out_inter, index=False)
 
     # ===== Intermolecular (atom 1)
     csv_out_inter_1 = os.path.join(dir_out, "RDF", f"RDF_inter_{atoms[0]}.csv")
@@ -275,11 +323,12 @@ def Run(
         rdf_inter_2.to_csv(csv_out_inter_2, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "RDF", "RDF.png")
+    png_out = os.path.join(dir_out, "RDF", f"RDF_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             rdf_total = pd.read_csv(csv_out_total)
             rdf_intra = pd.read_csv(csv_out_intra)
+            rdf_inter = pd.read_csv(csv_out_inter)
             rdf_inter_1 = pd.read_csv(csv_out_inter_1)
             rdf_inter_2 = pd.read_csv(csv_out_inter_2)
 
@@ -290,6 +339,7 @@ def Run(
             [
                 rdf_total,
                 rdf_intra.iloc[:, 1],
+                rdf_inter.iloc[:, 1],
                 rdf_inter_1.iloc[:, 1],
                 rdf_inter_2.iloc[:, 1],
             ],
@@ -318,8 +368,10 @@ def Run(
     csv_out_all = os.path.join(dir_out, "MSD", "MSD_all.csv")
     if not os.path.exists(csv_out_all) or override:
         print("Calculating total MSD...")
+        for i in range(len(mde_com)):
+            print(len(mde_com[i]))
         msd_all = mdevaluate_analysis.mean_square_displacement(
-            coords=mde_com, num_segments=num_segments
+            coords=mde_com, segments=num_segments
         )
         log_analysis_yaml(
             log_path=yaml_out,
@@ -334,7 +386,7 @@ def Run(
     if not os.path.exists(csv_out_z) or override:
         print("Calculating z-axis MSD...")
         msd_z = mdevaluate_analysis.mean_square_displacement(
-            coords=mde_com, axis="z", num_segments=num_segments
+            coords=mde_com, axis="z", segments=num_segments
         )
         log_analysis_yaml(
             log_path=yaml_out,
@@ -349,7 +401,7 @@ def Run(
     if not os.path.exists(csv_out_xy) or override:
         print("Calculating xy-plane MSD...")
         msd_xy = mdevaluate_analysis.mean_square_displacement(
-            coords=mde_com, axis="xy", num_segments=num_segments
+            coords=mde_com, axis="xy", segments=num_segments
         )
         log_analysis_yaml(
             log_path=yaml_out,
@@ -395,7 +447,7 @@ def Run(
         print("Calculating radially resolved MSD...")
         msd_resolved = mdevaluate_analysis.mean_square_displacement(
             coords=mde_com,
-            num_segments=num_segments,
+            segments=num_segments,
             radially_resolved=True,
             pore_diameter=pore_diameter,
         )
@@ -443,7 +495,7 @@ def Run(
         isf_total = mdevaluate_analysis.incoherent_scattering_function(
             coords=mde_com,
             q_val=q_val,
-            num_segments=num_segments,
+            segments=num_segments,
         )
         log_analysis_yaml(
             log_path=yaml_out,
@@ -460,7 +512,7 @@ def Run(
         isf_total = mdevaluate_analysis.incoherent_scattering_function(
             coords=mde_com,
             q_val=q_val,
-            num_segments=num_segments,
+            segments=num_segments,
             axis="xy",
         )
         log_analysis_yaml(
@@ -478,7 +530,7 @@ def Run(
         isf_total = mdevaluate_analysis.incoherent_scattering_function(
             coords=mde_com,
             q_val=q_val,
-            num_segments=num_segments,
+            segments=num_segments,
             axis="z",
         )
         log_analysis_yaml(
@@ -496,7 +548,7 @@ def Run(
         isf_resolved = mdevaluate_analysis.incoherent_scattering_function(
             coords=mde_com,
             q_val=q_val,
-            num_segments=num_segments,
+            segments=num_segments,
             radially_resolved=True,
             pore_diameter=pore_diameter,
             num_bins=3,
@@ -552,7 +604,7 @@ def Run(
 
     # ===== Residual ISF
     csv_out_rotat_correl = os.path.join(
-        dir_out, "Etc", "Rotational_correlation_coeffs.csv"
+        dir_out, "Etc", f"Rotational_correlation_coeffs_{atoms[0]}_{atoms[1]}.csv"
     )
     if not os.path.exists(csv_out_rotat_correl) or override:
         print("Calculating rotational correlation coefficients...")
@@ -568,7 +620,7 @@ def Run(
         rotat_correl.to_csv(csv_out_rotat_correl, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "Etc", "Rotational_correlation_coeffs.png")
+    png_out = os.path.join(dir_out, "Etc", f"Rotational_correlation_coeffs_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             rotat_correl = pd.read_csv(csv_out_rotat_correl)
@@ -598,7 +650,7 @@ def Run(
     os.makedirs(os.path.join(dir_out, "Etc"), exist_ok=True)
 
     # ===== Rotational van Hove
-    csv_out_rotat_van_Hove = os.path.join(dir_out, "Etc", "Rotational_van_Hove.csv")
+    csv_out_rotat_van_Hove = os.path.join(dir_out, "Etc", f"Rotational_van_Hove_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_rotat_van_Hove) or override:
         print("Calculating rotational van Hove self-correlation...")
         rotat_van_Hove = mdevaluate_analysis.van_hove_rotation(
@@ -613,7 +665,7 @@ def Run(
         rotat_van_Hove.to_csv(csv_out_rotat_van_Hove, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "Etc", "Rotational_van_Hove.png")
+    png_out = os.path.join(dir_out, "Etc", f"Rotational_van_Hove_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             rotat_van_Hove = pd.read_csv(csv_out_rotat_van_Hove)
@@ -780,7 +832,7 @@ def Run(
     os.makedirs(os.path.join(dir_out, "RDF"), exist_ok=True)
 
     # ===== Spatial density function
-    csv_out_sdf = os.path.join(dir_out, "RDF", "Spatial_density.csv")
+    csv_out_sdf = os.path.join(dir_out, "RDF", f"Spatial_density_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_sdf) or override:
         print("Calculating spatial density functions...")
 
@@ -788,8 +840,8 @@ def Run(
             res_name: atoms,
             "LNK": ["NL"],
             "ETH": ["OEE"],
-            "VAN": ["NV", "OVE", "OVH"],
-        }
+            "VAN": ["NV", "OVE", "OVH"]
+        }  # Dictionary of residue/atom pairs to perform spatial density analysis on
 
         sdf = mdevaluate_analysis.spatial_density_function(
             coords=mde_coords,
@@ -807,7 +859,7 @@ def Run(
         sdf.to_csv(csv_out_sdf, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "RDF", "Spatial_density.png")
+    png_out = os.path.join(dir_out, "RDF", f"Spatial_density_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             sdf = pd.read_csv(csv_out_sdf)
@@ -837,7 +889,7 @@ def Run(
     os.makedirs(os.path.join(dir_out, "Etc"), exist_ok=True)
 
     # ===== Z-axis alignment
-    csv_out_z_axis_alignment = os.path.join(dir_out, "Etc", "Z_axis_alignment.csv")
+    csv_out_z_axis_alignment = os.path.join(dir_out, "Etc", f"Z_axis_alignment_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_z_axis_alignment) or override:
         print("Calculating z-axis alignment...")
         z_axis_alignment = mdevaluate_analysis.ref_vector_alignment(
@@ -853,7 +905,7 @@ def Run(
         z_axis_alignment.to_csv(csv_out_z_axis_alignment, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "Etc", "Z_axis_alignment.png")
+    png_out = os.path.join(dir_out, "Etc", f"Z_axis_alignment_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             z_axis_alignment = pd.read_csv(csv_out_z_axis_alignment)
@@ -877,7 +929,7 @@ def Run(
         )
 
     # ===== xy-plane alignment
-    csv_out_xy_plane_alignment = os.path.join(dir_out, "Etc", "xy_plane_alignment.csv")
+    csv_out_xy_plane_alignment = os.path.join(dir_out, "Etc", f"xy_plane_alignment_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_xy_plane_alignment) or override:
         print("Calculating xy-plane alignment...")
         z_axis_alignment = mdevaluate_analysis.ref_plane_alignment(
@@ -893,7 +945,7 @@ def Run(
         z_axis_alignment.to_csv(csv_out_xy_plane_alignment, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "Etc", "xy_plane_alignment.png")
+    png_out = os.path.join(dir_out, "Etc", f"xy_plane_alignment_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             xy_plane_alignment = pd.read_csv(csv_out_xy_plane_alignment)
@@ -949,7 +1001,7 @@ def Run(
 
     # ===== Analyze hydrogen bonds
     xlsx_out_hbonds = Path(os.path.join(dir_out, "HBonds", "hbonds_analysis.xlsx"))
-    if not os.path.exists(xlsx_out_hbonds) or override or True is True:
+    if not os.path.exists(xlsx_out_hbonds) or override:
         try:
             h_bonds_df = pd.read_csv(csv_out_h_bonds)
 
