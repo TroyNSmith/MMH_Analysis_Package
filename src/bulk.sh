@@ -2,12 +2,14 @@
 
 # ===== Config Section: Edit These As Needed =====
 
+# python -m bulk run -i /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/n_Octanol_358_OPLS/Simulation40ns -tr "out/traj.xtc" -tp "md.tpr" -st "out/md.gro" -r UNK -a O01 C0O -s 500 -q 12.6
 # Add more work directories to the list as needed by inserting a new line between the parentheses
 # Make sure the path contains the directory being analyzed. For example: ../OCT/328K/5_nvt_prod_system <- The 5_nvt_prod_system must be here
 # Specify a q value for each simulation. If q_values is empty, they will be independently generated instead.
 
 workdirs=(
-    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/n_Octanol_358_OPLS/Simulation
+    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/n_Octanol_358_OPLS/Simulation40ns
+    /media/mmh/ExtraSpace/Final_Pore_Analysis_Organized_TNS/n_Octanol_298_OPLS/Simulation
     )
 
 # Path to the trajectory relative to workdir (must be common to all workdirs)

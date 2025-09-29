@@ -18,8 +18,7 @@ def identify_h_bonds(
 
     Args:
         mdaUniverse : Universe object initialized by MDAnalysis.
-        start       : Starting frame of analysis.
-        stop        : Ending frame of analysis.
+        res_name (optional) : Residue name for selection criteria (filtering of atoms)
 
     Returns:
         NDArray     : NumPy array containing hydrogen bond information.
@@ -31,10 +30,12 @@ def identify_h_bonds(
         update_selections=False,  # No dynamic selections
     ).run()
 
+    # Reorganizing data from mdanalysis & adding more relevant data for further analysis
+    # mda_coords -> hbonds -> mda_coords (to get corresponding resids, resnames, and atom names) -> data_organized
     data_organized = np.column_stack(
         [
-            hbonds.results.hbonds[:, 0].astype(int),
-            hbonds.results.hbonds[:, 1].astype(int),
+            hbonds.results.hbonds[:, 0].astype(int), # Frame
+            hbonds.results.hbonds[:, 1].astype(int), # Donor index
             mda_coords.atoms[hbonds.results.hbonds[:, 1].astype(int)].resids,
             mda_coords.atoms[hbonds.results.hbonds[:, 1].astype(int)].resnames,
             mda_coords.atoms[hbonds.results.hbonds[:, 1].astype(int)].names,
@@ -66,6 +67,12 @@ def identify_h_bonds(
     if res_name is not None:
         mask = (df["Donor_resname"] == res_name) | (df["Acceptor_resname"] == res_name)
         df = df[mask]
+        # Acceptables:
+        # res_name - something
+        # something - res_name
+        # res_name - res_name
+        # Unacceptables:
+        # something - something (something =/= res_name)
 
     return df, hbonds
 
@@ -74,16 +81,16 @@ def analyze_h_bonds(h_bonds_df: pd.DataFrame, xlsx_out: Path) -> dict:
     results = {}
 
     # === Total and average hydrogen bonds per frame
-    hbonds_per_frame = h_bonds_df.groupby("Frame").size()
     num_hbonds = len(h_bonds_df)
     results["H bonds (total)"] = num_hbonds
 
+    hbonds_per_frame = h_bonds_df.groupby("Frame").size()
     avg_hbonds = hbonds_per_frame.mean()
     std_hbonds = hbonds_per_frame.std()
     results["Average H bonds (per frame)"] = f"{avg_hbonds:.1f} +/- {std_hbonds:.1f}"
 
     # === Intramolecular hydrogen bonds
-    intra_hbonds = h_bonds_df[h_bonds_df["Donor_index"] == h_bonds_df["Acceptor_index"]]
+    intra_hbonds = h_bonds_df[h_bonds_df["Donor_resid"] == h_bonds_df["Acceptor_resid"]]
     num_intra = len(intra_hbonds)
     results["Intramolecular H bonds (total)"] = num_intra
 
@@ -95,7 +102,7 @@ def analyze_h_bonds(h_bonds_df: pd.DataFrame, xlsx_out: Path) -> dict:
     )
 
     # === Intermolecular hydrogen bonds
-    inter_hbonds = h_bonds_df[h_bonds_df["Donor_index"] != h_bonds_df["Acceptor_index"]]
+    inter_hbonds = h_bonds_df[h_bonds_df["Donor_resid"] != h_bonds_df["Acceptor_resid"]]
     num_inter = len(inter_hbonds)
     results["Intermolecular H bonds (total)"] = num_inter
 
@@ -152,15 +159,16 @@ def analyze_h_bonds(h_bonds_df: pd.DataFrame, xlsx_out: Path) -> dict:
 
 def hbonds_heatmap(
     mda_coords: mda.Universe, h_bonds_df: pd.DataFrame, pore_diameter: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+) -> tuple[np.ndarray, np.ndarray, dict]:
     
-    x_bins = round(pore_diameter * 100)
-    y_bins = round(pore_diameter * 100)
+    x_bins = round(pore_diameter * 100) # Number of pixels along axis (100 pixels for every nm of diameter)
+    y_bins = round(pore_diameter * 100) # Number of pixels along axis
 
     individual_data = defaultdict(list)  # {(resname, atom): [(x, y), ...]}
-
-    for ts in mda_coords.trajectory:
-        frame = ts.frame
+    
+    for ts in mda_coords.trajectory: # mda_coords.trajectory stores all of the individual movie frames and can be iterated through by frame
+                                     # what this does is filter mda_coords to only contain information about the current frame in the loop (mda_coords is "transformed")
+        frame = ts.frame # ts = timestep
         h_bonds_frame = h_bonds_df[h_bonds_df["Frame"] == frame]
 
         for row in h_bonds_frame.itertuples(index=False):
@@ -193,13 +201,12 @@ def hbonds_heatmap(
     return x_mesh, y_mesh, heatmaps
 
 def find_clusters(h_bonds_df: pd.DataFrame) -> tuple[np.ndarray, str]:
-    all_clusters = []
 
     def __neighbor_search(index: int, frame_df: pd.DataFrame, visited: np.ndarray):
         donor_idx = frame_df.iloc[index]["Donor_index"]
         donor_resid = frame_df.iloc[index]["Donor_resid"]
         acceptor_idx = frame_df.iloc[index]["Acceptor_index"]
-        acceptor_resid = frame_df.iloc[index]["Donor_index"]
+        acceptor_resid = frame_df.iloc[index]["Acceptor_resid"]
 
         neighbors = []
 
@@ -219,12 +226,15 @@ def find_clusters(h_bonds_df: pd.DataFrame) -> tuple[np.ndarray, str]:
 
     def __explore_cluster(start_index: int, frame_df: pd.DataFrame, visited: np.ndarray):
         cluster_resids = set()  # Store unique residue IDs for the cluster
+        cluster_indices = set()
+        # list = [1, 2, 2, 3, 3, 3, 4...]
+        # set = set(list) -> [1, 2, 3, 4, ...]
         to_visit = [start_index]
 
         while to_visit:
             current_idx = to_visit.pop()
             if visited[current_idx]:
-                continue
+                continue # Continue means stop this iteration of loop and move to next from top
             visited[current_idx] = True
 
             donor_resid = frame_df.iloc[current_idx]["Donor_resid"]
@@ -232,11 +242,17 @@ def find_clusters(h_bonds_df: pd.DataFrame) -> tuple[np.ndarray, str]:
             acceptor_resid = frame_df.iloc[current_idx]["Acceptor_resid"]
             cluster_resids.add(acceptor_resid)  # Add the acceptor to the cluster
 
+            donor_idx = frame_df.iloc[current_idx]["Donor_resid"]
+            cluster_indices.add(donor_idx)  # Add the donor to the cluster
+            acceptor_idx = frame_df.iloc[current_idx]["Acceptor_resid"]
+            cluster_indices.add(acceptor_idx)  # Add the acceptor to the cluster
+
             neighbors = __neighbor_search(current_idx, frame_df, visited)
             to_visit.extend(neighbors)
 
-        return cluster_resids
+        return cluster_resids, cluster_indices
 
+    all_clusters = []
     for frame in sorted(h_bonds_df["Frame"].unique()):  # Loop over unique frames
         frame_df = h_bonds_df[h_bonds_df["Frame"] == frame]
 
@@ -244,40 +260,44 @@ def find_clusters(h_bonds_df: pd.DataFrame) -> tuple[np.ndarray, str]:
 
         for i in range(len(frame_df)):
             if not visited[i]:  # If bond hasn't been visited, start a cluster search
-                cluster_resids = __explore_cluster(i, frame_df, visited)
+                cluster_resids, cluster_indices = __explore_cluster(i, frame_df, visited)
                 if (
-                    len(cluster_resids) > 2
-                ):  # Only consider clusters with more than 1 bond
+                    len(cluster_resids) > 1 & len(cluster_indices) > 2
+                ):  # Only consider clusters with at least 2 unique residues and at least 2 unique bonds (indicated by at least 3 atoms involved)
                     all_clusters.append({
                         "Frame": frame,
-                        "Participants": [int(r) for r in cluster_resids]
+                        "Residues": [int(r) for r in cluster_resids],
+                        "Indices": [int(r) for r in cluster_indices],
                     })
 
     clusters = pd.DataFrame(all_clusters)
 
     # Statistics
-    clusters["Size"] = clusters["Participants"].apply(len)
     frame_counts = clusters.groupby("Frame").size()
+    clusters["Size"] = clusters["Residues"].apply(len)
     cluster_sizes = clusters["Size"]
+    clusters["Atoms"] = clusters["Indices"].apply(len)
+    cluster_atoms = clusters["Atoms"]
 
     stats = {
         "Number of clusters (total)": len(clusters),
         "Average clusters (per frame)": f"{frame_counts.mean():.2f} ± {frame_counts.std():.2f}",
-        "Average cluster size": f"{cluster_sizes.mean():.2f} ± {cluster_sizes.std():.2f}"
+        "Average cluster size": f"{cluster_sizes.mean():.2f} ± {cluster_sizes.std():.2f}",
+        "Average num atoms (per cluster)": f"{cluster_atoms.mean():.2f} ± {cluster_atoms.std():.2f}"
     }
 
-    # Drop "Size" column before returning
-    clusters = clusters.drop(columns=["Size"])
+    # # Drop "Size" column before returning
+    # clusters = clusters.drop(columns=["Size"])
 
     return clusters, stats
 
 def animate_resname(
     mda_coords: mda.Universe, res_name: str, pore_diameter: float, mp4_out: str, n_res: int = 10, n_fra: int = 15
 ):
-    proximity_threshold_nm = 0.55
+    proximity_threshold_nm = 0.55 # Cutoff for distance from center of mass of resname to decorations to consider when animating neighbors
     
     def _update(frame):
-        ax.set_title(f"{res_name} Residue Motion (Time = {times[frame] / 1000:.1f} ns)")
+        ax.set_title(f"{res_name} Residue Motion (Time = {times[frame]} ps)")
 
         xs, ys, zs, labels = [], [], [], []
         for resid, coords in positions_by_resid.items():
@@ -341,14 +361,14 @@ def animate_resname(
     
     oct_residues = mda_coords.select_atoms(f"resname {res_name}").residues[
         ::n_res
-    ]  # Select every n_res OCT residue
+    ]  # Select 1 out of every n_res residues
 
     decoration_residues = mda_coords.select_atoms("resname VAN LNK ETH").residues
 
     pore_residues = mda_coords.select_atoms("resname PORE").residues
     pore_coms = [res.atoms.center_of_mass() / 10 for res in pore_residues]
 
-    positions_by_resid = {res.resid: [] for res in oct_residues}
+    positions_by_resid = {res.resid: [] for res in oct_residues} # {resid_a: [(x1, y1, z1), (x2, y2, z2), ...], resid_b: [...]} (we will add coordinates in next step)
     positions_by_decoration = {res: [] for res in decoration_residues}
     times = []
 

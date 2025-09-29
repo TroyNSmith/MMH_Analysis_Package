@@ -11,17 +11,39 @@ def plot_line(
     output_path: Path,
     x_data: pd.DataFrame,
     y_data: pd.DataFrame,
-    x_axis_label: str = "",
-    x_axis_scale: str = "linear",
-    y_axis_label: str = "",
-    y_axis_scale: str = "linear",
-    use_df_headers: bool = True,
-    show_legend: bool = True,
-    plot_size: tuple = (8, 6),
-    axis_font_size: float = 16,
-    tick_font_size: float = 14,
-    color_cycler: list = None,
+    **kwargs,
 ):
+    """
+    Plot line graph from x and y DataFrames.
+
+    Required:
+        output_path: Path to save the plot.
+        x_data: DataFrame with x values.
+        y_data: DataFrame with y values.
+
+    Optional kwargs:
+        x_axis_label: str = ""
+        y_axis_label: str = ""
+        x_axis_scale: str = "linear"
+        y_axis_scale: str = "linear"
+        use_df_headers: bool = True
+        show_legend: bool = True
+        plot_size: tuple = (8, 6)
+        axis_font_size: float = 16
+        tick_font_size: float = 14
+        color_cycler: list = None
+    """
+    use_df_headers = kwargs.get("use_df_headers", True)
+    show_legend = kwargs.get("show_legend", True)
+    x_axis_label = kwargs.get("x_axis_label", "")
+    y_axis_label = kwargs.get("y_axis_label", "")
+    x_axis_scale = kwargs.get("x_axis_scale", "linear")
+    y_axis_scale = kwargs.get("y_axis_scale", "linear")
+    plot_size = kwargs.get("plot_size", (8, 6))
+    axis_font_size = kwargs.get("axis_font_size", 16)
+    tick_font_size = kwargs.get("tick_font_size", 14)
+    color_cycler = kwargs.get("color_cycler", None)
+
     if len(y_data.columns.to_list()) <= 1:
         use_df_headers = False
 
@@ -29,24 +51,11 @@ def plot_line(
         color_cycler = cycler(
             "color",
             [
-                "#CC6677",
-                "#332288",
-                "#DDCC77",
-                "#117733",
-                "#88CCEE",
-                "#882255",
-                "#44AA99",
-                "#999933",
-                "#AA4499",
-                "#77AADD",
-                "#EE8866",
-                "#EEDD88",
-                "#FFAABB",
-                "#99DDFF",
-                "#44BB99",
-                "#BBCC33",
-                "#AAAA00",
-                "#DDDDDD",
+                "#CC6677", "#332288", "#DDCC77", "#117733",
+                "#88CCEE", "#882255", "#44AA99", "#999933",
+                "#AA4499", "#77AADD", "#EE8866", "#EEDD88",
+                "#FFAABB", "#99DDFF", "#44BB99", "#BBCC33",
+                "#AAAA00", "#DDDDDD",
             ],
         )
 

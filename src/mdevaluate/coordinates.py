@@ -268,6 +268,8 @@ class CoordinatesMap:
             self._description = self.function.__name__
         self._slice = slice(None)
 
+        self._metadata_per_frame = {}
+
     def __iter__(self):
         for frame in self.coordinates:
             step = frame.step
@@ -288,6 +290,10 @@ class CoordinatesMap:
             frame.coordinates = self
             frame.step = item
             return frame
+        
+    @property
+    def residue_ids_used(self):
+        return self._metadata_per_frame.get("residue_ids", None)
 
     def __len__(self):
         return len(self.coordinates.frames)

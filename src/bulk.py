@@ -111,7 +111,6 @@ def Run(
     res_name: str,
     atoms: list[str],
     num_segments: int,
-    pore_diameter: float,
     q_val: float,
     override: bool,
     plot_only: bool,
@@ -142,15 +141,16 @@ def Run(
     mdt_resid_idxs = mdt_coords.topology.select(f"resname {res_name}")
     mdt_resid_traj = mdt_coords.atom_slice(mdt_resid_idxs)
 
+    # Define output directories
     dir_out = (
-        os.path.join(out_dir, "Analysis", f"{res_name}_{atoms[0]}_ {atoms[1]}")
+        os.path.join(out_dir, "Analysis", f"{res_name}")
         if out_dir is not None
-        else os.path.join(sim_dir, "Analysis", f"{res_name}_{atoms[0]}_{atoms[1]}")
+        else os.path.join(sim_dir, "Analysis", f"{res_name}")
     )
 
     os.makedirs(dir_out, exist_ok=True)
 
-    yaml_out = Path(os.path.join(dir_out, "log.yaml"))
+    yaml_out = Path(os.path.join(dir_out, f"log_{atoms[0]}_{atoms[1]}.yaml"))
     xlsx_out = Path(
         os.path.join(dir_out, f"results_{res_name}_{atoms[0]}_{atoms[1]}.xlsx")
     )
@@ -210,7 +210,7 @@ def Run(
         params["q_magnitude"] = f"{q_val} (auto-generated)"
 
     # ===== Intramolecular
-    csv_out_intra = os.path.join(dir_out, "RDF", "RDF_intra.csv")
+    csv_out_intra = os.path.join(dir_out, "RDF", f"RDF_intra_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_intra) or override:
         print("Calculating intramolecular RDF...")
         rdf_intra = mdevaluate_analysis.radial_distribution_function(
@@ -227,6 +227,25 @@ def Run(
             parameters=params,
         )
         rdf_intra.to_csv(csv_out_intra, index=False)
+
+    # ===== Intermolecular (atom 1 - atom 2)
+    csv_out_inter = os.path.join(dir_out, "RDF", f"RDF_inter_{atoms[0]}_{atoms[1]}.csv")
+    if not os.path.exists(csv_out_inter) or override:
+        print("Calculating intermolecular RDF atom 1 to atom 2...")
+        rdf_inter = mdevaluate_analysis.radial_distribution_function(
+            coords_1=mde_atom_1_coords,
+            coords_2=mde_atom_2_coords,
+            num_segments=num_segments,
+            mode="inter",
+            column_label=f"Inter {atoms[0]}:{atoms[1]}",
+        )
+        log_analysis_yaml(
+            log_path=yaml_out,
+            analysis_name="Inter RDF",
+            file_path=csv_out_inter,
+            parameters=params,
+        )
+        rdf_inter.to_csv(csv_out_inter, index=False)
 
     # ===== Intermolecular (atom 1)
     csv_out_inter_1 = os.path.join(dir_out, "RDF", f"RDF_inter_{atoms[0]}.csv")
@@ -267,11 +286,12 @@ def Run(
         rdf_inter_2.to_csv(csv_out_inter_2, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "RDF", "RDF.png")
+    png_out = os.path.join(dir_out, "RDF", f"RDF_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             rdf_total = pd.read_csv(csv_out_total)
             rdf_intra = pd.read_csv(csv_out_intra)
+            rdf_inter = pd.read_csv(csv_out_inter)
             rdf_inter_1 = pd.read_csv(csv_out_inter_1)
             rdf_inter_2 = pd.read_csv(csv_out_inter_2)
 
@@ -282,6 +302,7 @@ def Run(
             [
                 rdf_total,
                 rdf_intra.iloc[:, 1],
+                rdf_inter.iloc[:, 1],
                 rdf_inter_1.iloc[:, 1],
                 rdf_inter_2.iloc[:, 1],
             ],
@@ -311,7 +332,7 @@ def Run(
     if not os.path.exists(csv_out_all) or override:
         print("Calculating total MSD...")
         msd_all = mdevaluate_analysis.mean_square_displacement(
-            coords=mde_com, num_segments=num_segments
+            coords=mde_com, segments=num_segments
         )
         log_analysis_yaml(
             log_path=yaml_out,
@@ -360,7 +381,7 @@ def Run(
         isf_total = mdevaluate_analysis.incoherent_scattering_function(
             coords=mde_com,
             q_val=q_val,
-            num_segments=num_segments,
+            segments=num_segments,
         )
         log_analysis_yaml(
             log_path=yaml_out,
@@ -401,7 +422,7 @@ def Run(
 
     # ===== Residual ISF
     csv_out_rotat_correl = os.path.join(
-        dir_out, "Etc", "Rotational_correlation_coeffs.csv"
+        dir_out, "Etc", f"Rotational_correlation_coeffs_{atoms[0]}_{atoms[1]}.csv"
     )
     if not os.path.exists(csv_out_rotat_correl) or override:
         print("Calculating rotational correlation coefficients...")
@@ -417,7 +438,7 @@ def Run(
         rotat_correl.to_csv(csv_out_rotat_correl, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "Etc", "Rotational_correlation_coeffs.png")
+    png_out = os.path.join(dir_out, "Etc", f"Rotational_correlation_coeffs_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             rotat_correl = pd.read_csv(csv_out_rotat_correl)
@@ -447,7 +468,7 @@ def Run(
     os.makedirs(os.path.join(dir_out, "Etc"), exist_ok=True)
 
     # ===== Rotational van Hove
-    csv_out_rotat_van_Hove = os.path.join(dir_out, "Etc", "Rotational_van_Hove.csv")
+    csv_out_rotat_van_Hove = os.path.join(dir_out, "Etc", f"Rotational_van_Hove_{atoms[0]}_{atoms[1]}.csv")
     if not os.path.exists(csv_out_rotat_van_Hove) or override:
         print("Calculating rotational van Hove self-correlation...")
         rotat_van_Hove = mdevaluate_analysis.van_hove_rotation(
@@ -462,7 +483,7 @@ def Run(
         rotat_van_Hove.to_csv(csv_out_rotat_van_Hove, index=False)
 
     # ===== Plot and save to .xlsx
-    png_out = os.path.join(dir_out, "Etc", "Rotational_van_Hove.png")
+    png_out = os.path.join(dir_out, "Etc", f"Rotational_van_Hove_{atoms[0]}_{atoms[1]}.png")
     if not os.path.exists(png_out) or override or plot_only:
         try:
             rotat_van_Hove = pd.read_csv(csv_out_rotat_van_Hove)

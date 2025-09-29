@@ -4,11 +4,13 @@ import sys
 
 from functools import partial
 from pathlib import Path
+from typing import Callable
 
 sys.path.append(str(Path.cwd().parent))
 
 import mdevaluate as mde
 from utils.coordinates import multi_radial_selector
+from utils.plotting import plot_line
 
 
 def mean_square_displacement(
@@ -61,6 +63,72 @@ def mean_square_displacement(
         df = pd.DataFrame(np.column_stack([times, results]), columns=column_labels)
 
     return df
+
+
+class Run_Analysis:
+    def __init__(
+        self,
+        coords: mde.coordinates.CoordinatesMap,
+        selector: callable = None,
+        segments: int = 500,
+    ):
+        self.coords = coords
+        self.selector = selector
+        self.segments = segments
+        self.last_result: pd.DataFrame = None  # Store last correlation result
+
+    def shifted_correlation(
+        self,
+        function: callable,
+        selector: callable = None,
+        coords: mde.coordinates.CoordinatesMap = None,
+        segments: int = None,
+        average: bool = True,
+        transpose: bool = False,
+    ) -> pd.DataFrame:
+        """
+        Perform shifted correlation and store the result.
+        """
+        selector = selector or self.selector
+        coords = coords or self.coords
+        segments = segments or self.segments
+
+        if selector:
+            bins = selector.get_bins()
+            cols = [f"{bins[i]:.1f} to {bins[i + 1]:.1f} nm" for i in range(len(bins) - 1)]
+            t, results = mde.correlation.shifted_correlation(
+                function, coords, selector=selector, segments=segments, average=average
+            )
+        else:
+            cols = ["results"]
+            t, results = mde.correlation.shifted_correlation(
+                function, coords, segments=segments, average=average
+            )
+
+        results = results.T if transpose else results
+        df = pd.DataFrame(np.column_stack([t, *results]), columns=["t / ps"] + cols)
+        self.last_result = df
+        return df
+
+    def plot(self, output_path: str, df: pd.DataFrame = None, **kwargs):
+        """ Plot the last correlation result using plot_line.
+
+        Args:
+            output_path: where to save the plot.
+
+        Optional kwargs:
+            - Any plot_line() parameters.
+        """
+        if self.last_result is None:
+            raise ValueError("No result to plot. Run shifted_correlation first.")
+
+        df = df if df else self.last_result
+        plot_line(
+            output_path=output_path,
+            x_data=df.iloc[:, 1],
+            y_data=df.drop(df.columns[0], axis=1)
+            **kwargs,
+        )
 
 
 def incoherent_scattering_function(
@@ -240,9 +308,9 @@ def van_hove_rotation(
         segments=num_segments,
         skip=0.1,
         points=8,
-    )
+    )  # Points is how many individual times/results to output (number of result columns)
 
-    column_labels = ["angle / degrees"] + [f"{t / 1000:.0f} ns" for t in times]
+    column_labels = ["angle / degrees"] + [f"{t} ps" for t in times]
 
     bin_centers = np.array(
         [0.5 * (bins[i] + bins[i + 1]) for i in range(len(bins) - 1)]
@@ -323,7 +391,9 @@ def radial_distribution_function(
 
     column_labels = ["r / nm", column_label]
 
-    bins = np.arange(0, 2.2, 0.01)
+    bins = np.arange(
+        0, 2.2, 0.01
+    )  # np.arange(Min, Max, Step) -> np array with every Step between Min and Max
 
     rdf = mde.distribution.time_average(
         partial(mde.distribution.rdf, bins=bins, mode=mode),
@@ -334,6 +404,7 @@ def radial_distribution_function(
     )
 
     df = pd.DataFrame(np.column_stack([bins[:-1], rdf]), columns=column_labels)
+    # np.column stack takes two arrays and places them side by side (aka adds columns to original from second)
 
     return df
 
@@ -343,6 +414,10 @@ def spatial_density_function(
     res_atom_pairs: dict[str, list[str]],
     pore_diameter: float,
 ) -> pd.DataFrame:
+    """
+    args:
+        res_atom_pairs: dict{res_name1: [atom1, atom2, ...], res_name2: [atom3, atom4, ...]}
+    """
     radius_buffer = 0.1
     radius = pore_diameter / 2 + radius_buffer
 
