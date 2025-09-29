@@ -7,7 +7,7 @@ This package uses [Pixi](https://pixi.sh/latest/) for environment and dependency
 | Platform | Install Command or Link                                 |
 | -------- | ------------------------------------------------------- |
 | Windows  | Run through [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) & follow Linux |
-| Linux    | Run `curl -fsSL https://pixi.sh/install.sh | sh`           |
+| Linux    | Run ```curl -fsSL https://pixi.sh/install.sh | sh```           |
 
 Verify installation :
 ```
